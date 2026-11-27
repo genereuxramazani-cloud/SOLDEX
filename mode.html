@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Soldex — Mode</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,500&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=5">
+<script src="js/common.js"></script>
+</head>
+<body>
+<a class="back" href="index.html" data-i="back"></a>
+<main class="page">
+  <h2 data-i="mt"></h2>
+  <p class="sub" data-i="ms"></p>
+  <div class="opts">
+    <button class="opt" data-v="light"><span class="sw" style="background:#f6f1e7">☀️</span><span><b data-i="m_l"></b></span></button>
+    <button class="opt" data-v="dark"><span class="sw" style="background:#0b1613">🌙</span><span><b data-i="m_d"></b></span></button>
+    <button class="opt" data-v="auto"><span class="sw" style="background:linear-gradient(135deg,#f6f1e7 50%,#0b1613 50%)">📱</span><span><b data-i="m_a"></b><small data-i="m_as"></small></span></button>
+  </div>
+</main>
+<script>
+i18n();
+var cur=th||"auto";
+function mark(){document.querySelectorAll(".opt").forEach(function(o){o.classList.toggle("on",o.dataset.v==cur)})}
+document.querySelectorAll(".opt").forEach(function(o){
+  o.onclick=function(){cur=o.dataset.v;th=cur=="auto"?null:cur;save("sx_t",th);theme();mark()}
+});
+mark();
+</script>
+</body>
+</html>
