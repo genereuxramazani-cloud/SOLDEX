@@ -1,4 +1,4 @@
-const CACHE = "soldex-v21";
+const CACHE = "soldex-v23";
 const ASSETS = ["./", "./index.html", "./compte.html", "./langue.html", "./mode.html", "./css/style.css", "./js/common.js", "./js/app.js", "./js/firebase-config.js", "./js/firestore-service.js", "./js/cloudinary-config.js", "./assets/icon.svg"];
 
 self.addEventListener("install", function(event) {

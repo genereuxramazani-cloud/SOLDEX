@@ -3,11 +3,11 @@ var cat="Tout";
 function itemTitle(i){return i.t}
 var items=[];
 var remoteListings=[];
-try{var stored=JSON.parse(localStorage.getItem("sx_items")||"[]");if(Array.isArray(stored)&&stored.length)items=stored}catch(e){}
+try{localStorage.removeItem("sx_items")}catch(e){}
 if(window.SoldexFirestore){
   window.SoldexFirestore.subscribeListings(function(listings){
     remoteListings=listings;
-    items=remoteListings.concat(items.filter(function(i){return i.custom&&!remoteListings.some(function(r){return r.id===i.id})}));
+    items=remoteListings.slice();
     chips();feed();
   },function(error){console.warn("Firestore listings unavailable:",error.code||error.message)});
 }else{
@@ -16,14 +16,14 @@ if(window.SoldexFirestore){
     var start=function(){
       if(!window.SoldexFirestore){if(++attempts<20)setTimeout(start,100);return}
       window.SoldexFirestore.subscribeListings(function(listings){
-        remoteListings=listings;items=remoteListings.concat(items.filter(function(i){return i.custom&&!remoteListings.some(function(r){return r.id===i.id})}));chips();feed();
+        remoteListings=listings;items=remoteListings.slice();chips();feed();
       },function(error){console.warn("Firestore listings unavailable:",error.code||error.message)});
     };start();
   });
 }
 var favorites=[];
 try{var savedFavorites=JSON.parse(localStorage.getItem("sx_favorites")||"[]");if(Array.isArray(savedFavorites))favorites=savedFavorites}catch(e){}
-function saveItems(){try{var customs=items.filter(function(i){return i.custom});localStorage.setItem("sx_items",JSON.stringify(customs));return true}catch(e){return false}}
+function saveItems(){try{localStorage.removeItem("sx_items");return true}catch(e){return false}}
 function itemId(i){return i.custom?(i.t+"|"+(i.p||"")+"|"+(i.w||"")):i.t+"|"+(i.p||"")+"|"+(i.s||"")}
 function favoriteIds(){return favorites}
 function toggleFavorite(i){var id=itemId(i),pos=favorites.indexOf(id);if(pos>-1)favorites.splice(pos,1);else favorites.push(id);try{localStorage.setItem("sx_favorites",JSON.stringify(favorites))}catch(e){};return pos<0}
@@ -69,10 +69,33 @@ function openViewer(photos,index){
 }
 function closeViewer(){var viewer=$("#photo-viewer");if(viewer)viewer.classList.remove("on")}
 function zoomViewer(delta){viewerScale=Math.max(1,Math.min(4,viewerScale+delta));var image=$("#viewer-image");if(image)image.style.transform="scale("+viewerScale+")"}
+function editListing(k){var i=items[k];
+  open('<h2>'+t("edit_listing")+'</h2><label>'+t("ti")+'</label><input class="in" id="edit-title" value="'+esc(i.t)+'"><div class="row"><div><label>'+t("pr")+'</label><input class="in" id="edit-price" inputmode="numeric" value="'+esc(i.p)+'"></div><div class="sm"><label>'+t("cu")+'</label><select class="in" id="edit-currency"><option'+(i.c==="$"?' selected':'')+'>$</option><option'+(i.c==="FC"?' selected':'')+'>FC</option></select></div></div><label>'+t("ca")+'</label><select class="in" id="edit-category">'+CATS.slice(1).map(function(c){return '<option value="'+c+'"'+(i.cat===c?' selected':'')+'>'+cl(c)+'</option>'}).join("")+'</select><label>'+t("qu")+'</label><input class="in" id="edit-quarter" value="'+esc(i.q)+'"><button class="big" id="edit-save">'+t("save_changes")+'</button>');
+  $("#edit-save").onclick=async function(){
+    var changes={title:$("#edit-title").value.trim(),price:$("#edit-price").value.trim(),currency:$("#edit-currency").value,category:$("#edit-category").value,quarter:$("#edit-quarter").value.trim()||t("dq")};
+    if(!changes.title||!changes.price){alert(t("edit_required"));return}
+    $("#edit-save").disabled=true;
+    if(i.id&&window.SoldexFirestore){
+      try{await window.SoldexFirestore.updateListing(i.id,changes);close();toast(t("edit_saved"));return}catch(error){console.warn("Firestore listing update failed:",error.code||error.message);alert(error.message||t("edit_error"));$("#edit-save").disabled=false;return}
+    }
+    i.t=changes.title;i.p=changes.price;i.c=changes.currency;i.cat=changes.category;i.q=changes.quarter;saveItems();close();chips();feed();toast(t("edit_saved"));
+  };
+}
+function removeListing(k){var i=items[k];
+  if(!confirm(t("delete_confirm")))return;
+  var finish=function(){items.splice(k,1);saveItems();close();chips();feed();toast(t("delete_saved"))};
+  if(i.id&&window.SoldexFirestore){
+    window.SoldexFirestore.removeListing(i.id).then(finish).catch(function(error){console.warn("Firestore listing delete failed:",error.code||error.message);alert(error.message||t("delete_error"))});
+  }else finish();
+}
 function detail(k){var i=items[k];
   var link="https://wa.me/"+window.normalizeWhatsApp(i.w,"250")+"?text="+encodeURIComponent(t("msg")(itemTitle(i)));
-  open('<div class="bento detail-gallery"><button class="gallery-photo" data-photo="0">'+ph(i.ph[0])+'</button><button class="gallery-photo" data-photo="1">'+ph(i.ph[1],'s')+'</button><button class="gallery-photo" data-photo="2">'+ph(i.ph[2],'s')+'</button></div><span class="price">'+money(i)+'</span><h2 style="margin-top:12px">'+esc(itemTitle(i))+'</h2><p class="sub">'+cl(i.cat)+' · 📍 '+esc(i.q)+', Bukavu</p><div class="who"><div class="av">'+esc(i.s[0])+'</div><div><b>'+esc(i.s)+'</b><br><small style="color:var(--mut)">'+t("sel")+'</small></div></div><a class="wa" target="_blank" rel="noopener" href="'+link+'">'+t("wa")+'</a><p class="tip" style="text-align:center">'+t("safe")+'</p>');
-  document.querySelectorAll(".gallery-photo").forEach(function(button){button.onclick=function(){openViewer(i.ph,+button.dataset.photo)}})
+  var owner=me&&i.ownerId&&i.ownerId===me.id;
+  var actions=owner?'<div class="listing-actions"><button class="listing-edit" id="listing-edit">'+t("edit_listing")+'</button><button class="listing-delete" id="listing-delete">'+t("delete_listing")+'</button></div>':'';
+  open('<div class="bento detail-gallery"><button class="gallery-photo" data-photo="0">'+ph(i.ph[0])+'</button><button class="gallery-photo" data-photo="1">'+ph(i.ph[1],'s')+'</button><button class="gallery-photo" data-photo="2">'+ph(i.ph[2],'s')+'</button></div><span class="price">'+money(i)+'</span><h2 style="margin-top:12px">'+esc(itemTitle(i))+'</h2><p class="sub">'+cl(i.cat)+' · 📍 '+esc(i.q)+', Bukavu</p>'+actions+'<div class="who"><div class="av">'+esc(i.s[0])+'</div><div><b>'+esc(i.s)+'</b><br><small style="color:var(--mut)">'+t("sel")+'</small></div></div><a class="wa" target="_blank" rel="noopener" href="'+link+'">'+t("wa")+'</a><p class="tip" style="text-align:center">'+t("safe")+'</p>');
+  document.querySelectorAll(".gallery-photo").forEach(function(button){button.onclick=function(){openViewer(i.ph,+button.dataset.photo)}});
+  if($("#listing-edit"))$("#listing-edit").onclick=function(){editListing(k)};
+  if($("#listing-delete"))$("#listing-delete").onclick=function(){removeListing(k)};
 }
 function form(){
   draft=[null,null,null];
@@ -97,16 +120,16 @@ function form(){
   ["t","p"].forEach(function(id){$("#"+id).oninput=check});
   $("#ok").onclick=async function(){
     $("#ok").disabled=true;$("#ok").textContent=t("upload_publish");
-    var listing={custom:true,t:$("#t").value.trim(),p:$("#p").value.trim(),c:$("#c").value,cat:$("#k").value,q:$("#qr").value.trim()||t("dq"),s:me.n,w:window.normalizeWhatsApp(me.w,"250"),ph:draft};
+    var listing={custom:true,ownerId:me.id,sellerName:me.n,sellerWhatsapp:window.normalizeWhatsApp(me.w,"243"),title:$("#t").value.trim(),price:$("#p").value.trim(),currency:$("#c").value,category:$("#k").value,quarter:$("#qr").value.trim()||t("dq"),photos:draft,t:$("#t").value.trim(),p:$("#p").value.trim(),c:$("#c").value,cat:$("#k").value,q:$("#qr").value.trim()||t("dq"),s:me.n,w:window.normalizeWhatsApp(me.w,"243"),ph:draft};
     cat="Tout";
     if(window.SoldexFirestore){
-      try{await window.SoldexFirestore.publishListing(listing);close();window.scrollTo({top:0,behavior:"smooth"});toast(t("pubok"));return}catch(error){console.warn("Firestore listing write failed:",error.code||error.message);$("#ok").disabled=false;$("#ok").textContent=t("ok")}
+      try{await window.SoldexFirestore.publishListing(listing);close();window.scrollTo({top:0,behavior:"smooth"});toast(t("pubok"));return}catch(error){console.warn("Firestore listing write failed:",error.code||error.message);$("#ok").disabled=false;$("#ok").textContent=t("ok");toast(error.message||t("edit_error"));return}
     }
-    $("#ok").disabled=false;$("#ok").textContent=t("ok");items.unshift(listing);var saved=saveItems();chips();feed();close();window.scrollTo({top:0,behavior:"smooth"});toast(saved?t("pubok"):t("pubsave"))}}
+    $("#ok").disabled=false;$("#ok").textContent=t("ok");toast(t("auth_unknown"))}}
 $("#chips").onclick=function(e){var c=e.target.dataset.c;if(c){cat=c;chips();feed()}};
 $("#feed").onclick=function(e){var fav=e.target.closest("[data-fav]");if(fav){var i=items[+fav.dataset.fav];toggleFavorite(i);fav.textContent=favorites.indexOf(itemId(i))>-1?'♥':'♡';fav.setAttribute("aria-pressed",favorites.indexOf(itemId(i))>-1?'true':'false');return}var b=e.target.closest(".card-open");if(b)detail(+b.dataset.k)};
 $("#q").oninput=feed;
-var publish=function(){me?form():location.href="compte.html?next=publier"};
+var publish=function(){var auth=window.SoldexFirebase&&window.SoldexFirebase.auth;if(auth&&auth.currentUser&&me)form();else location.href="compte.html?next=publier"};
 if($("#pub"))$("#pub").onclick=publish;
 if($("#navpub"))$("#navpub").onclick=publish;
 if($("#toppub"))$("#toppub").onclick=publish;

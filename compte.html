@@ -5,59 +5,89 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Soldex — Compte</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,500&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=12">
-<script src="js/common.js?v=13"></script>
-<script type="module" src="js/firebase-config.js?v=2"></script>
-<script type="module" src="js/firestore-service.js?v=4"></script>
+<link rel="stylesheet" href="css/style.css?v=14">
+<script src="js/common.js?v=14"></script>
+<script type="module" src="js/firebase.js?v=1"></script>
 </head>
 <body data-title-key="page_account">
 <a class="back" href="index.html" data-i="back"></a>
 <main class="page" id="pg"></main>
-<script>
-var accountMode="create";
+<script type="module">
+import { auth, db } from "./js/firebase.js";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-auth.js";
+import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
+
+var accountMode="signup";
+var currentUser=null;
+function normalizeAccountWhatsApp(raw){
+  var digits=String(raw||"").replace(/\D/g,"");
+  if(!digits)return "";
+  if(digits.indexOf("243")===0||digits.indexOf("250")===0)return digits;
+  if(digits.charAt(0)==="0")return "243"+digits.slice(1);
+  return "243"+digits;
+}
+function destination(){return "index.html"+(location.search.indexOf("next=publier")>-1?"?publier=1":"")}
+function authError(error){
+  var code=error&&error.code?error.code:String(error&&error.message||"");
+  if(code==="auth/email-already-in-use")return t("already_used");
+  if(code==="auth/invalid-credential"||code==="auth/wrong-password"||code==="auth/user-not-found")return t("wrong_credentials");
+  if(code==="auth/weak-password")return t("password_short");
+  if(code==="auth/network-request-failed")return t("network_error");
+  if(code==="auth/too-many-requests")return t("too_many_requests");
+  return t("auth_unknown");
+}
+function passwordField(){
+  return '<label>'+t("password")+'</label><div class="password-wrap"><input class="in" id="password" type="password" autocomplete="'+(accountMode==="signup"?"new-password":"current-password")+'" placeholder="'+t("password_placeholder")+'"><button class="password-eye" id="password-eye" type="button" aria-label="'+t("show_password")+'">👁</button></div>';
+}
 function draw(){
   i18n();
   var p=$("#pg");
-  if(me){
-    p.innerHTML='<h2>'+t("hello")+', '+esc(me.n)+'</h2><p class="sub">+'+esc(me.w)+'</p><button class="big" id="go">'+t("home")+'</button><button class="ghost" id="out" style="margin-top:12px;width:100%;padding:14px">'+t("out")+'</button>';
+  if(currentUser){
+    p.innerHTML='<h2>'+t("hello")+', '+esc(window.me&&window.me.n?window.me.n:"")+'</h2><p class="sub">+'+esc(window.me&&window.me.w?window.me.w:"")+'</p><button class="big" id="go">'+t("home")+'</button><button class="ghost" id="out" style="margin-top:12px;width:100%;padding:14px">'+t("out")+'</button>';
     $("#go").onclick=function(){location.href="index.html"};
-    $("#out").onclick=function(){
-      if(!confirm(t("logout_confirm")))return;
-      me=null;save("sx_me",null);save("sx_profile_id",null);
-      draw();
-    };
+    $("#out").onclick=async function(){if(!confirm(t("logout_confirm")))return;try{await signOut(auth);window.location.reload()}catch(error){alert(t("auth_unknown"))}};
     return;
   }
-  p.innerHTML='<div class="account-tabs"><button class="chip '+(accountMode==="create"?'on':'')+'" id="create-tab">'+t("create_account")+'</button><button class="chip '+(accountMode==="login"?'on':'')+'" id="login-tab">'+t("login_account")+'</button></div><h2>'+t(accountMode==="login"?"login_title":"sut")+'</h2><p class="sub">'+t(accountMode==="login"?"login_sub":"sus")+'</p><label>'+t("sun")+'</label><input class="in" id="n" placeholder="'+t("sup")+'"><label>'+t("wa_country")+'</label><select class="in" id="country"><option value="250">'+t("wa_rwanda")+'</option><option value="243">'+t("wa_rdc")+'</option><option value="none">'+t("wa_none")+'</option></select><label>'+t("suw")+'</label><input class="in" id="w" inputmode="tel" placeholder="'+t("suwp")+'"><button class="big" id="go">'+t(accountMode==="login"?"login_account":"go")+'</button>';
-  $("#create-tab").onclick=function(){accountMode="create";draw()};
+  p.innerHTML='<div class="account-tabs"><button class="chip '+(accountMode==="signup"?'on':'')+'" id="signup-tab">'+t("signup_title")+'</button><button class="chip '+(accountMode==="login"?'on':'')+'" id="login-tab">'+t("login_account")+'</button></div><h2>'+t(accountMode==="signup"?"signup_title":"login_title")+'</h2><p class="sub">'+t(accountMode=== "signup"?"signup_sub":"login_sub")+'</p>'+ (accountMode==="signup"?'<label>'+t("sun")+'</label><input class="in" id="name" autocomplete="name" placeholder="'+t("sup")+'">':'')+'<label>'+t("suw")+'</label><input class="in" id="whatsapp" inputmode="tel" autocomplete="tel" placeholder="'+t("suwp")+'">'+passwordField()+'<button class="big" id="go">'+t(accountMode==="signup"?"signup_title":"login_account")+'</button><p class="auth-error" id="auth-error" role="alert"></p>';
+  $("#signup-tab").onclick=function(){accountMode="signup";draw()};
   $("#login-tab").onclick=function(){accountMode="login";draw()};
-  $("#go").onclick=async function(){
-    var n=$("#n").value.trim(),d=window.normalizeWhatsApp($("#w").value,$("#country").value);
-    if(!n||d.length<8){var first=$("#n");if(!n){first.focus()}else{$("#w").focus()}alert(t("err"));return}
-    var destination="index.html"+(location.search.indexOf("next=publier")>-1?"?publier=1":"");
-    if(accountMode==="login"){
-      $("#go").disabled=true;
-      if(!window.SoldexFirestore){alert(t("login_error"));$("#go").disabled=false;return}
-      try{
-        var profile=await window.SoldexFirestore.findProfile(n,d);
-        if(!profile){alert(t("login_error"));$("#go").disabled=false;return}
-        me=profile;save("sx_me",JSON.stringify(me));save("sx_profile_id",profile.id);location.href=destination;
-      }catch(error){console.warn("Firestore profile lookup failed:",error.code||error.message);alert(t("login_error"));$("#go").disabled=false}
-      return;
+  $("#password-eye").onclick=function(){var input=$("#password");var show=input.type==="password";input.type=show?"text":"password";this.textContent=show?"🙈":"👁";this.setAttribute("aria-label",t(show?"hide_password":"show_password"))};
+  $("#go").onclick=submit;
+}
+async function submit(){
+  var name=accountMode==="signup"?$("#name").value.trim():"";
+  var whatsapp=normalizeAccountWhatsApp($("#whatsapp").value);
+  var password=$("#password").value;
+  var errorBox=$("#auth-error");
+  errorBox.textContent="";
+  if(accountMode==="signup"&&!name){$("#name").focus();errorBox.textContent=t("sun");return}
+  if(whatsapp.length<10){$("#whatsapp").focus();errorBox.textContent=t("invalid_number");return}
+  if(password.length<6){$("#password").focus();errorBox.textContent=t("password_short");return}
+  var email=whatsapp+"@soldex.app";
+  $("#go").disabled=true;
+  try{
+    var credential;
+    if(accountMode==="signup"){
+      credential=await createUserWithEmailAndPassword(auth,email,password);
+      await setDoc(doc(db,"users",credential.user.uid),{name:name,whatsapp:whatsapp,createdAt:serverTimestamp()});
+    }else{
+      credential=await signInWithEmailAndPassword(auth,email,password);
+      var snapshot=await getDoc(doc(db,"users",credential.user.uid));
+      if(!snapshot.exists())throw new Error("auth/invalid-credential");
     }
-    me={n:n,w:d};
-    save("sx_me",JSON.stringify(me));
-    if(window.SoldexFirestore){
-      window.SoldexFirestore.saveProfile(me).then(function(profile){me=profile;save("sx_me",JSON.stringify(me));location.href=destination}).catch(function(error){console.warn("Firestore profile write failed:",error.code||error.message);location.href=destination});
-    }else{location.href=destination}
-  };
+    location.href=destination();
+  }catch(error){errorBox.textContent=authError(error);$("#go").disabled=false}
 }
-if(!me&&window.SoldexFirestore){
-  window.SoldexFirestore.getProfile().then(function(profile){
-    if(profile){me=profile;save("sx_me",JSON.stringify(me));draw()}
-  }).catch(function(error){console.warn("Firestore profile read failed:",error.code||error.message)});
-}
-draw();
+onAuthStateChanged(auth,async function(user){
+  currentUser=user;
+  if(user){
+    var snapshot=await getDoc(doc(db,"users",user.uid));
+    if(snapshot.exists()){var data=snapshot.data();window.me={id:user.uid,n:data.name,w:data.whatsapp};save("sx_me",JSON.stringify(window.me))}
+  }else{
+    window.me=null;save("sx_me",null)
+  }
+  draw();
+});
 </script>
 </body>
 </html>
