@@ -1,5 +1,5 @@
-const CACHE = "soldex-v5";
-const ASSETS = ["./", "./index.html", "./compte.html", "./langue.html", "./mode.html", "./css/style.css", "./js/common.js", "./js/app.js", "./assets/icon.svg"];
+const CACHE = "soldex-v21";
+const ASSETS = ["./", "./index.html", "./compte.html", "./langue.html", "./mode.html", "./css/style.css", "./js/common.js", "./js/app.js", "./js/firebase-config.js", "./js/firestore-service.js", "./js/cloudinary-config.js", "./assets/icon.svg"];
 
 self.addEventListener("install", function(event) {
   event.waitUntil(caches.open(CACHE).then(function(cache) { return cache.addAll(ASSETS); }));

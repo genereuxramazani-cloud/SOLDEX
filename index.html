@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#c6f432">
+<meta name="theme-color" content="#14231f">
 <meta name="description" content="Achète et vends facilement à Bukavu avec Soldex.">
 <meta property="og:title" content="Soldex — La seconde vie de tout">
 <meta property="og:description" content="Achète malin, vends vite à Bukavu.">
@@ -12,23 +12,27 @@
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <title>Soldex — La seconde vie de tout</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,500&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=5">
-<script src="js/common.js?v=5"></script>
+<link rel="stylesheet" href="css/style.css?v=13">
+<script src="js/common.js?v=13"></script>
+<script type="module" src="js/firebase-config.js?v=2"></script>
+<script type="module" src="js/firestore-service.js?v=4"></script>
+<script type="module" src="js/cloudinary-config.js?v=1"></script>
 </head>
-<body>
-<div class="top"><div class="logo">sold<i>ex</i></div><nav style="display:flex;gap:6px"><a class="ghost" href="mode.html" aria-label="Mode">🌓</a><a class="ghost" href="langue.html" aria-label="Langue">🌍</a><a class="ghost" id="acc" href="compte.html"></a></nav></div>
+<body data-title-key="page_home">
+<div class="top"><div class="logo">sold<i>ex</i></div><nav class="top-actions" data-a="navigation"><a class="top-dock-action" id="tophome" href="index.html" data-a="nav_home"><span>⌂</span><small data-i="nav_home"></small></a><button class="top-dock-action" id="toppub" data-a="nav_publish"><span>＋</span><small data-i="nav_publish"></small></button><a class="top-dock-action" id="acc" href="compte.html" data-a="nav_account"><span>○</span><small id="acc-label"></small></a><a class="ghost" href="mode.html" data-a="mt">🌓</a><a class="ghost" href="langue.html" data-a="lt">🌍</a></nav></div>
 <section class="hero">
   <div class="stamp" id="st"></div>
   <h1 id="h1"></h1>
   <p id="hp"></p>
 </section>
 <div class="srch"><input id="q" aria-label="Recherche"></div>
+<div class="filter-row"><button class="filter-open" id="filter-open" type="button"><span>≡</span><b data-i="filters"></b><small id="filter-count"></small></button></div>
 <div class="chips" id="chips"></div>
 <div class="feed" id="feed"></div>
-<nav class="bottom-nav" aria-label="Navigation principale"><a class="nav-active" href="index.html"><span>⌂</span><small data-i="nav_home"></small></a><button id="navpub"><span>＋</span><small data-i="nav_publish"></small></button><a href="compte.html"><span>○</span><small data-i="nav_account"></small></a></nav>
+<nav class="bottom-nav" data-a="main_navigation"><a class="nav-active" href="index.html"><span>⌂</span><small data-i="nav_home"></small></a><button id="navpub"><span>＋</span><small data-i="nav_publish"></small></button><a href="compte.html"><span>○</span><small data-i="nav_account"></small></a></nav>
 
 <div class="ov" id="ov"><div class="sheet" id="sh"></div></div>
 
-<script src="js/app.js?v=5"></script>
+<script src="js/app.js?v=11"></script>
 </body>
 </html>
