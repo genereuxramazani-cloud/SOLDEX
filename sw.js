@@ -1,5 +1,5 @@
-const CACHE = "soldex-v23";
-const ASSETS = ["./", "./index.html", "./compte.html", "./langue.html", "./mode.html", "./css/style.css", "./js/common.js", "./js/app.js", "./js/firebase-config.js", "./js/firestore-service.js", "./js/cloudinary-config.js", "./assets/icon.svg"];
+const CACHE = "soldex-v35";
+const ASSETS = ["./", "./index.html", "./compte.html", "./langue.html", "./mode.html", "./css/style.css", "./js/common.js", "./js/app.js", "./js/firebase-config.js", "./js/firestore-service.js", "./js/cloudinary-config.js", "./assets/WhatsApp%20Image%202026-11-29%20at%2013.26.07.jpeg", "./assets/WhatsApp%20Image%202026-11-29%20at%2014.21.48.jpeg", "./assets/WhatsApp%20Image%202026-11-29%20at%2014.46.58.jpeg"];
 
 self.addEventListener("install", function(event) {
   event.waitUntil(caches.open(CACHE).then(function(cache) { return cache.addAll(ASSETS); }));

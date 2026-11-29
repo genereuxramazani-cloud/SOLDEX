@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Soldex — Compte</title>
+<title>UZA — Compte</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,500&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css?v=14">
-<script src="js/common.js?v=14"></script>
+<script src="js/common.js?v=15"></script>
 <script type="module" src="js/firebase.js?v=1"></script>
 </head>
 <body data-title-key="page_account">
@@ -34,6 +34,10 @@ function authError(error){
   if(code==="auth/weak-password")return t("password_short");
   if(code==="auth/network-request-failed")return t("network_error");
   if(code==="auth/too-many-requests")return t("too_many_requests");
+  if(code==="auth/operation-not-allowed")return "Création indisponible : active le fournisseur E-mail/Mot de passe dans Firebase Authentication.";
+  if(code==="permission-denied")return "Compte créé, mais profil Firestore refusé. Vérifie les règles déployées. (permission-denied)";
+  if(code==="unavailable")return "Compte créé, mais Firestore est indisponible. Réessaie. (unavailable)";
+  if(code.indexOf("firestore/")===0)return "Échec de l’enregistrement Firestore ("+code+").";
   return t("auth_unknown");
 }
 function passwordField(){
@@ -68,7 +72,14 @@ async function submit(){
   try{
     var credential;
     if(accountMode==="signup"){
-      credential=await createUserWithEmailAndPassword(auth,email,password);
+      try{
+        credential=await createUserWithEmailAndPassword(auth,email,password);
+      }catch(createError){
+        if(createError.code!=="auth/email-already-in-use")throw createError;
+        credential=await signInWithEmailAndPassword(auth,email,password);
+        var existingProfile=await getDoc(doc(db,"users",credential.user.uid));
+        if(existingProfile.exists())throw createError;
+      }
       await setDoc(doc(db,"users",credential.user.uid),{name:name,whatsapp:whatsapp,createdAt:serverTimestamp()});
     }else{
       credential=await signInWithEmailAndPassword(auth,email,password);
@@ -76,7 +87,7 @@ async function submit(){
       if(!snapshot.exists())throw new Error("auth/invalid-credential");
     }
     location.href=destination();
-  }catch(error){errorBox.textContent=authError(error);$("#go").disabled=false}
+  }catch(error){console.error("Account registration or profile write failed:",error.code||error.message,error);errorBox.textContent=authError(error);$("#go").disabled=false}
 }
 onAuthStateChanged(auth,async function(user){
   currentUser=user;

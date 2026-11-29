@@ -3,36 +3,78 @@ var cat="Tout";
 function itemTitle(i){return i.t}
 var items=[];
 var remoteListings=[];
+var listingsLoaded=false;
+var listingsFailed=false;
+function receiveListings(listings){
+  remoteListings=listings;
+  items=remoteListings.slice();
+  listingsLoaded=true;
+  listingsFailed=false;
+  chips();feed();
+}
+function failListings(error){
+  console.warn("Firestore listings unavailable:",error.code||error.message);
+  listingsLoaded=true;
+  listingsFailed=true;
+  feed();
+}
 try{localStorage.removeItem("sx_items")}catch(e){}
 if(window.SoldexFirestore){
-  window.SoldexFirestore.subscribeListings(function(listings){
-    remoteListings=listings;
-    items=remoteListings.slice();
-    chips();feed();
-  },function(error){console.warn("Firestore listings unavailable:",error.code||error.message)});
+  window.SoldexFirestore.subscribeListings(receiveListings,failListings);
 }else{
   window.addEventListener("load",function(){
     var attempts=0;
     var start=function(){
-      if(!window.SoldexFirestore){if(++attempts<20)setTimeout(start,100);return}
-      window.SoldexFirestore.subscribeListings(function(listings){
-        remoteListings=listings;items=remoteListings.slice();chips();feed();
-      },function(error){console.warn("Firestore listings unavailable:",error.code||error.message)});
+      if(!window.SoldexFirestore){if(++attempts<20){setTimeout(start,100);return}failListings(new Error("Firestore service unavailable"));return}
+      window.SoldexFirestore.subscribeListings(receiveListings,failListings);
     };start();
   });
 }
 var favorites=[];
+var interestPending={};
 try{var savedFavorites=JSON.parse(localStorage.getItem("sx_favorites")||"[]");if(Array.isArray(savedFavorites))favorites=savedFavorites}catch(e){}
 function saveItems(){try{localStorage.removeItem("sx_items");return true}catch(e){return false}}
 function itemId(i){return i.custom?(i.t+"|"+(i.p||"")+"|"+(i.w||"")):i.t+"|"+(i.p||"")+"|"+(i.s||"")}
 function favoriteIds(){return favorites}
 function toggleFavorite(i){var id=itemId(i),pos=favorites.indexOf(id);if(pos>-1)favorites.splice(pos,1);else favorites.push(id);try{localStorage.setItem("sx_favorites",JSON.stringify(favorites))}catch(e){};return pos<0}
 function bg(x){if(x.secureUrl)return 'background-image:url('+esc(x.secureUrl)+')';if(x.img)return 'background-image:url('+x.img+')';return 'background:'+x.g}
-function ph(x,c){var image=!!(x.secureUrl||x.img);return '<div class="ph '+(c||'')+'" style="'+bg(x)+'">'+(image?'':x.e)+'</div>'}
+function ph(x,c,priority){var imageUrl=photoUrl(x);if(imageUrl&&!(x&&x.resourceType==="video")){var width=c?320:640;imageUrl=imageUrl.replace("/image/upload/","/image/upload/f_auto,q_auto,w_"+width+",c_limit/");return '<div class="ph '+(c||'')+'"><img src="'+esc(imageUrl)+'" alt="" loading="'+(priority?"eager":"lazy")+'" decoding="async"'+(priority?' fetchpriority="high"':'')+'></div>'}return '<div class="ph '+(c||'')+'" style="'+bg(x)+'">'+(x&&x.e?x.e:'')+'</div>'}
 function money(i){return i.p+" "+i.c}
+function interestStars(listing){var count=Math.max(0,Number(listing.interestedCount)||0),filled=Math.min(5,Math.floor(count/5)),partial=count>=25?0:count%5*20,stars="",pending=!!(listing.id&&interestPending[listing.id]);for(var index=0;index<5;index++){var state=index<filled?'active':(index===filled&&partial?'partial':'');stars+='<span class="star '+state+'"'+(state==="partial"?' style="--star-fill:'+partial+'%"':'')+' aria-hidden="true">★</span>'}return '<span class="interest-rating" role="img" aria-label="'+count+' '+esc(t("interested_people"))+'" data-pending="'+pending+'">'+stars+'<small>'+count+'</small></span>'}
+function saveListingInterest(listing,action,liked){
+  if(!listing.id)return;
+  var firebase=window.SoldexFirebase,service=window.SoldexFirestore;
+  if(!firebase||!firebase.auth.currentUser||!service){toast(t("interest_login"));return}
+  if(interestPending[listing.id])return;
+  var previousCount=Number(listing.interestedCount)||0;
+  var optimisticAdd=action==="whatsapp"||(action==="like"&&liked);
+  if(optimisticAdd){
+    listing.interestedCount=previousCount+1;
+    items.forEach(function(item){if(item.id===listing.id)item.interestedCount=listing.interestedCount});
+  }
+  interestPending[listing.id]=true;
+  feed();
+  var detailRating=$("#listing-interest");if(detailRating)detailRating.innerHTML=interestStars(listing);
+  var request=action==="like"?service.setListingLiked(listing.id,liked):service.recordWhatsAppInterest(listing.id);
+  request.then(function(count){
+    listing.interestedCount=count;
+    items.forEach(function(item){if(item.id===listing.id)item.interestedCount=count});
+  }).catch(function(error){
+    listing.interestedCount=previousCount;
+    items.forEach(function(item){if(item.id===listing.id)item.interestedCount=previousCount});
+    console.warn("Listing interest write failed:",error.code||error.message);
+    toast(t("interest_save_error"));
+  }).finally(function(){
+    delete interestPending[listing.id];
+    feed();
+    var rating=$("#listing-interest");if(rating)rating.innerHTML=interestStars(listing);
+  });
+}
 function chips(){$("#chips").innerHTML=CATS.map(function(c){return '<button class="chip '+(c==cat?'on':'')+'" data-c="'+c+'">'+cl(c)+'</button>'}).join("")}
 var filters={max:"",quarter:"",sort:"recent",favorites:false};
 function feed(){
+  if(!listingsLoaded){$("#feed").innerHTML='<div class="feed-loading" role="status"><span>'+t("loading_listings")+'</span><div class="feed-progress" aria-hidden="true"></div></div>';return}
+  if(listingsFailed){$("#feed").innerHTML='<div class="empty" role="status">'+t("listings_error")+'</div>';return}
   var q=$("#q").value.toLowerCase();
   var l=items.filter(function(i){
     var matches=(cat=="Tout"||i.cat==cat)&&(i.t+i.q).toLowerCase().indexOf(q)>-1;
@@ -45,7 +87,7 @@ function feed(){
   if(filters.sort=="high")l.sort(function(a,b){return Number(b.p)-Number(a.p)});
   $("#feed").innerHTML=l.length?l.map(function(i){var k=items.indexOf(i);
     var liked=favorites.indexOf(itemId(i))>-1;
-    return '<article class="card" data-k="'+k+'"><button class="favorite" data-fav="'+k+'" aria-label="'+t("favorite")+'" aria-pressed="'+liked+'">'+(liked?'♥':'♡')+'</button><button class="card-open" data-k="'+k+'"><div class="bento">'+ph(i.ph[0])+ph(i.ph[1],'s')+ph(i.ph[2],'s')+'</div><div class="meta"><div><b>'+esc(itemTitle(i))+'</b><small>📍 '+esc(i.q)+', Bukavu · '+esc(i.s)+'</small></div><span class="price">'+money(i)+'</span></div></button></article>'}).join(""):'<div class="empty">'+t("empty")+'</div>'}
+    return '<article class="card" data-k="'+k+'"><button class="favorite" data-fav="'+k+'" aria-label="'+t("favorite")+'" aria-pressed="'+liked+'"'+(i.id&&interestPending[i.id]?' disabled aria-busy="true"':'')+'>'+(liked?'♥':'♡')+'</button><button class="card-open" data-k="'+k+'"><div class="bento">'+ph(i.ph[0],"",k===0)+ph(i.ph[1],'s')+ph(i.ph[2],'s')+'</div><div class="meta"><div><b>'+esc(itemTitle(i))+'</b><small>📍 '+esc(i.q)+', Bukavu · '+esc(i.s)+'</small>'+interestStars(i)+'</div><span class="price">'+money(i)+'</span></div></button></article>'}).join(''):'<div class="empty">'+t("empty")+'</div>'}
 function apply(){i18n();document.documentElement.lang=L;$("#h1").innerHTML=t("h1");$("#hp").textContent=t("hp");$("#st").innerHTML=t("st");$("#q").placeholder=t("q");$("#q").setAttribute("aria-label",t("search"));if($("#pub"))$("#pub").textContent=t("pub");$("#acc").setAttribute("aria-label",me?me.n:t("login"));$("#acc-label").textContent=me?me.n:t("nav_account");chips();feed()}
 function open(h){$("#sh").innerHTML='<button class="x" data-x>✕</button>'+h;$("#ov").classList.add("on")}
 function close(){$("#ov").classList.remove("on")}
@@ -92,8 +134,9 @@ function detail(k){var i=items[k];
   var link="https://wa.me/"+window.normalizeWhatsApp(i.w,"250")+"?text="+encodeURIComponent(t("msg")(itemTitle(i)));
   var owner=me&&i.ownerId&&i.ownerId===me.id;
   var actions=owner?'<div class="listing-actions"><button class="listing-edit" id="listing-edit">'+t("edit_listing")+'</button><button class="listing-delete" id="listing-delete">'+t("delete_listing")+'</button></div>':'';
-  open('<div class="bento detail-gallery"><button class="gallery-photo" data-photo="0">'+ph(i.ph[0])+'</button><button class="gallery-photo" data-photo="1">'+ph(i.ph[1],'s')+'</button><button class="gallery-photo" data-photo="2">'+ph(i.ph[2],'s')+'</button></div><span class="price">'+money(i)+'</span><h2 style="margin-top:12px">'+esc(itemTitle(i))+'</h2><p class="sub">'+cl(i.cat)+' · 📍 '+esc(i.q)+', Bukavu</p>'+actions+'<div class="who"><div class="av">'+esc(i.s[0])+'</div><div><b>'+esc(i.s)+'</b><br><small style="color:var(--mut)">'+t("sel")+'</small></div></div><a class="wa" target="_blank" rel="noopener" href="'+link+'">'+t("wa")+'</a><p class="tip" style="text-align:center">'+t("safe")+'</p>');
+  open('<div class="bento detail-gallery"><button class="gallery-photo" data-photo="0">'+ph(i.ph[0])+'</button><button class="gallery-photo" data-photo="1">'+ph(i.ph[1],'s')+'</button><button class="gallery-photo" data-photo="2">'+ph(i.ph[2],'s')+'</button></div><span class="price">'+money(i)+'</span><h2 style="margin-top:12px">'+esc(itemTitle(i))+'</h2><p class="sub">'+cl(i.cat)+' · 📍 '+esc(i.q)+', Bukavu</p><div class="interest-detail" id="listing-interest">'+interestStars(i)+'</div>'+actions+'<div class="who"><div class="av">'+esc(i.s[0])+'</div><div><b>'+esc(i.s)+'</b><br><small style="color:var(--mut)">'+t("sel")+'</small></div></div><a class="wa" id="listing-whatsapp" target="_blank" rel="noopener" href="'+link+'">'+t("wa")+'</a><p class="tip" style="text-align:center">'+t("safe")+'</p>');
   document.querySelectorAll(".gallery-photo").forEach(function(button){button.onclick=function(){openViewer(i.ph,+button.dataset.photo)}});
+  if($("#listing-whatsapp"))$("#listing-whatsapp").onclick=function(){saveListingInterest(i,"whatsapp")};
   if($("#listing-edit"))$("#listing-edit").onclick=function(){editListing(k)};
   if($("#listing-delete"))$("#listing-delete").onclick=function(){removeListing(k)};
 }
@@ -127,7 +170,7 @@ function form(){
     }
     $("#ok").disabled=false;$("#ok").textContent=t("ok");toast(t("auth_unknown"))}}
 $("#chips").onclick=function(e){var c=e.target.dataset.c;if(c){cat=c;chips();feed()}};
-$("#feed").onclick=function(e){var fav=e.target.closest("[data-fav]");if(fav){var i=items[+fav.dataset.fav];toggleFavorite(i);fav.textContent=favorites.indexOf(itemId(i))>-1?'♥':'♡';fav.setAttribute("aria-pressed",favorites.indexOf(itemId(i))>-1?'true':'false');return}var b=e.target.closest(".card-open");if(b)detail(+b.dataset.k)};
+$("#feed").onclick=function(e){var fav=e.target.closest("[data-fav]");if(fav){var i=items[+fav.dataset.fav],liked=toggleFavorite(i);fav.textContent=liked?'♥':'♡';fav.setAttribute("aria-pressed",liked?'true':'false');saveListingInterest(i,"like",liked);return}var b=e.target.closest(".card-open");if(b)detail(+b.dataset.k)};
 $("#q").oninput=feed;
 var publish=function(){var auth=window.SoldexFirebase&&window.SoldexFirebase.auth;if(auth&&auth.currentUser&&me)form();else location.href="compte.html?next=publier"};
 if($("#pub"))$("#pub").onclick=publish;

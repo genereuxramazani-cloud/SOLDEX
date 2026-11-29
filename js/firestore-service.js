@@ -10,6 +10,7 @@ import {
   onSnapshot,
   query,
   orderBy,
+  runTransaction,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
 
@@ -44,6 +45,7 @@ export async function publishListing(listing) {
     category:listing.category,
     quarter:listing.quarter,
     photos:listing.photos,
+    interestedCount:0,
     createdAt:serverTimestamp()
   });
   return id.id;
@@ -66,11 +68,51 @@ export function subscribeListings(callback, onError) {
         c:data.currency,
         cat:data.category,
         q:data.quarter,
-        ph:data.photos
+        ph:data.photos,
+        interestedCount:Number(data.interestedCount)||0
       });
     });
     callback(listings);
   },onError);
+}
+
+async function updateListingInterest(id, action, value) {
+  if(!auth.currentUser)throw new Error("auth/unauthenticated");
+  var userId=auth.currentUser.uid;
+  var listingRef=doc(db,"listings",id);
+  var interactionRef=doc(db,"listings",id,"interactions",userId);
+  return runTransaction(db,async function(transaction){
+    var listingSnapshot=await transaction.get(listingRef);
+    var interactionSnapshot=await transaction.get(interactionRef);
+    if(!listingSnapshot.exists())throw new Error("listing/not-found");
+    var listing=listingSnapshot.data();
+    if(listing.ownerId===userId)throw new Error("listing/owner-cannot-count-interest");
+    var previous=interactionSnapshot.exists()?interactionSnapshot.data():{};
+    var next={
+      liked:action==="like"?!!value:previous.liked===true,
+      whatsappClicked:previous.whatsappClicked===true||action==="whatsapp"
+    };
+    var wasInterested=previous.liked===true||previous.whatsappClicked===true;
+    var isInterested=next.liked||next.whatsappClicked;
+    var count=Number(listing.interestedCount)||0;
+    if(!wasInterested&&isInterested)count++;
+    if(wasInterested&&!isInterested)count=Math.max(0,count-1);
+    transaction.set(interactionRef,{
+      liked:next.liked,
+      whatsappClicked:next.whatsappClicked,
+      updatedAt:serverTimestamp()
+    });
+    if(count!==(Number(listing.interestedCount)||0))transaction.update(listingRef,{interestedCount:count});
+    return count;
+  });
+}
+
+export function setListingLiked(id, liked) {
+  return updateListingInterest(id,"like",liked);
+}
+
+export function recordWhatsAppInterest(id) {
+  return updateListingInterest(id,"whatsapp",true);
 }
 
 export async function updateListing(id, changes) {
@@ -99,6 +141,8 @@ window.SoldexFirestore = {
   getUserProfile,
   publishListing,
   subscribeListings,
+  setListingLiked,
+  recordWhatsAppInterest,
   updateListing,
   removeListing
 };
